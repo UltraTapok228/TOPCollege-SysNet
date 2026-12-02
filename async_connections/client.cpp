@@ -9,6 +9,7 @@
 #include <string>
 #include <cstring>
 #include <exception>
+#include <thread>
 
 int main()
 {
@@ -78,6 +79,25 @@ int main()
     std::getline(std::cin, nickname);
     send(sock, nickname.c_str(), static_cast<netsize_t>(nickname.size()), 0);   
 
+    // поток для читения сообщений от сервера
+    
+    std::thread receiver([sock]()
+    {
+        char data[1024];
+
+        while (true)
+        {
+            ssize_t bytes = recv(sock, data, sizeof(data), 0);
+
+            if (bytes <= 0)
+                break;
+
+            std::cout << std::string(data, bytes) << std::endl;
+        }
+    });
+
+
+
     while (true)
     {
         // Вводим значения, пока не отправим Ctrl + D (Ctrl + C) или не введем .exit
@@ -93,8 +113,16 @@ int main()
     }
 
     // Закрываем сокет, вместе с ним соединение
-    close(sock);
+    #ifdef _WIN32
+        shutdown(sock, SD_BOTH);
+    #else
+        shutdown(sock, SHUT_RDWR);
+    #endif
 
-    Cleanup();
+        receiver.join();
+
+        close(sock);
+
+        Cleanup();
     return 0;
 }

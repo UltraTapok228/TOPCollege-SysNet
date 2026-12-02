@@ -32,3 +32,5 @@ add_subdirectory(client_server)
 # add_subdirectory(serialization)
 add_subdirectory(async_connections)
 add_subdirectory(poll_connections)
+
+add_subdirectory(tic_tac_toe_udp)

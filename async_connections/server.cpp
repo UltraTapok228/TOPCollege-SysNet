@@ -15,41 +15,72 @@
 #include <atomic>
 #include <list>
 #include <string>
+#include <vector>
+#include <algorithm>
 
+std::vector<socket_t> clients;
 std::atomic_bool run = true;
 std::mutex mutex;
 
 // Функция, принимающая соединения
-void HandleConnection(int client, std::reference_wrapper<std::string> wrapper)
+void HandleConnection(socket_t client)
 {
     char data[64];
 
+    // Сначала получаем никнейм
     ssize_t nicknameBytes = recv(client, data, sizeof(data), 0);
-    if (nicknameBytes <= 0){
-        std::lock_guard lock(mutex);
-        std::cerr << "Error receiving nickname from " << wrapper.get() << ": " << std::strerror( errno ) << std::endl;
+    if (nicknameBytes <= 0)
+    {
         close(client);
         return;
-    };
+    }
+
     std::string nickname(data, nicknameBytes);
+
+    // Добавляем клиента в общий список
+    {
+        std::lock_guard lock(mutex);
+        clients.push_back(client);
+        std::cout << nickname << " joined the chat!" << std::endl;
+    }
 
     while (true)
     {
-        // Принимаем данные с клиента с помощью recv
-        // В Unix для тех же целей можно использовать read()
-        ssize_t bytes = recv(client, data, static_cast<netsize_t>(sizeof(data)), 0);
+        ssize_t bytes = recv(client, data, sizeof(data), 0);
         if (bytes <= 0)
-        {
             break;
-        }
+
+        std::string message = nickname + ": " + std::string(data, bytes);
 
         std::lock_guard lock(mutex);
-        std::cout << nickname << ": ";
-        std::cout.write(data, bytes);
-        std::cout << std::endl;
-    }
-}
 
+        std::cout << message << std::endl;
+
+        // Отправляем сообщение всем, кроме отправителя
+        for (socket_t other : clients)
+        {
+            if (other != client)
+            {
+                send(other, message.c_str(),
+                     static_cast<netsize_t>(message.size()), 0);
+            }
+        }
+    }
+
+    // Удаляем отключившегося клиента
+    {
+        std::lock_guard lock(mutex);
+
+        clients.erase(
+            std::remove(clients.begin(), clients.end(), client),
+            clients.end()
+        );
+
+        std::cout << nickname << " disconnected." << std::endl;
+    }
+
+    close(client);
+}
 
 int main()
 {
@@ -111,11 +142,6 @@ int main()
     std::list<std::thread> threadPool;
     while(run)
     {
-        sockaddr_in clientAddress;
-        socklen_t socklen; 
-
-        // Принимаем подключение, если оно есть, а если его нет - просто блокируемся и ждем
-        // Два следующих аргумента нужны для сохранения адреса подключившегося клиента, мы их не используем
         socket_t client = accept(sock, nullptr, nullptr);
         if (client == INVALID_SOCKET)
         {
@@ -124,15 +150,12 @@ int main()
             return 1;
         }
 
-        std::string ip = inet_ntoa(clientAddress.sin_addr);
-        ip += ":" + std::to_string(ntohs(clientAddress.sin_port));
-
         {
             std::lock_guard lock(mutex);
-            std::cout << "Connected " << ip << std::endl;
+            std::cout << "New client connected!" << std::endl;
         }
 
-        threadPool.emplace_back(HandleConnection, client, std::ref(ip));
+        threadPool.emplace_back(HandleConnection, client);
     }
 
     for (auto& thr : threadPool)
