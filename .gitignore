@@ -20,3 +20,4 @@ out/
 # IDE-специфичные данные
 .vs
 .idea
+.vscode
