@@ -35,3 +35,4 @@ add_subdirectory(poll_connections)
 
 add_subdirectory(tic_tac_toe_udp)
 add_subdirectory(stone_cutes_paper)
+add_subdirectory(tftp_proto)
